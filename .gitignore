@@ -1,0 +1,16 @@
+.DS_Store
+xcuserdata/
+*.xcuserstate
+*.xcworkspace/
+DerivedData/
+.build/
+build/
+*.app/
+*.ipa
+*.xcarchive/
+*.dSYM/
+*.mobileprovision
+*.p12
+*.p8
+.env*
+*.lrc
