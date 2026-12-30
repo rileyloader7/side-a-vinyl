@@ -4,7 +4,7 @@ import ImageIO
 extension SpotifyTrack {
     static let preview = SpotifyTrack(
         id: "preview", title: "Pacific Light", artist: "The Tidelines", album: "Pacific Light",
-        artworkURL: nil, position: 47, duration: 222, isPlaying: false
+        artworkURL: nil, position: 48, duration: 222, isPlaying: false
     )
 
     var spotifyID: String? {

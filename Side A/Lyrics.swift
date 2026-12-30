@@ -5,7 +5,8 @@ struct LyricsView: View {
     @ObservedObject var player: Player
     let song: SpotifyTrack
     let compact: Bool
-    @State private var following = true
+    @State private var sequence: LyricSequence?
+    @Environment(\.accessibilityReduceMotion) private var reducedMotion
     @AppStorage("automaticLyrics") private var automatic = true
     @State private var page = LyricsPage.loading
     @State private var loaded: Query?
@@ -32,20 +33,10 @@ struct LyricsView: View {
         VStack(spacing: compact ? 5 : 12) {
             header
             Group {
-                if case .available(let sheet, _) = current {
-                    if sheet.timed {
-                        TimedLyrics(sheet: sheet, song: song, sample: player.sample,
-                                    following: following, compact: compact)
-                            .id(sheet.id)
-                    } else {
-                        ScrollView {
-                            Text(verbatim: sheet.lines.map(\.text).joined(separator: "\n"))
-                                .font(.title3.weight(.semibold)).lineSpacing(7)
-                                .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(.vertical, 18)
-                        }
+                if case .available(let sheet, _) = current, let sequence {
+                    LyricStage(sequence: sequence, song: song, sample: player.sample)
                         .id(sheet.id)
-                    }
+                        .transition(.opacity)
                 } else {
                     placeholder
                 }
@@ -54,11 +45,17 @@ struct LyricsView: View {
         }
         .task(id: query) {
             let request = query
-            following = true
             let result = await LyricsPage.load(song, online: request.online)
             guard !Task.isCancelled, player.track?.id == request.id, query == request else { return }
-            page = result
-            loaded = request
+            if case .available(let sheet, _) = result {
+                sequence = LyricSequence(sheet: sheet, duration: song.duration)
+            } else {
+                sequence = nil
+            }
+            withAnimation(reducedMotion ? nil : .easeOut(duration: 0.36)) {
+                page = result
+                loaded = request
+            }
         }
         // Some providers give .lrc files a dynamic type that does not conform to plain text.
         .fileImporter(isPresented: $importing, allowedContentTypes: [.data]) { result in
@@ -97,8 +94,15 @@ struct LyricsView: View {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(song.title).font(.system(size: compact ? 17 : 20, weight: .semibold))
                         .tracking(-0.45).minimumScaleFactor(0.82)
-                    Text(song.artist).font(.system(size: compact ? 13 : 15))
-                        .foregroundStyle(.white.opacity(0.72))
+                    HStack(spacing: 6) {
+                        Text(song.artist)
+                        if case .available = current, sequence?.estimated == true {
+                            Text(compact ? "· Estimated" : "· Estimated timing")
+                                .font(.caption).accessibilityLabel("Estimated lyric timing")
+                        }
+                    }
+                    .font(.system(size: compact ? 13 : 15))
+                    .foregroundStyle(.white.opacity(0.72))
                 }
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -112,10 +116,6 @@ struct LyricsView: View {
                 }.accessibilityLabel("View song in Spotify")
             }
             Menu {
-                if case .available(let sheet, _) = current, sheet.timed {
-                    Toggle("Follow playback", isOn: $following)
-                    Divider()
-                }
                 if current.online {
                     Link("Lyrics from LRCLIB ↗", destination: URL(string: "https://lrclib.net")!)
                 }
@@ -180,65 +180,5 @@ struct LyricsView: View {
     private func chooseFile(for id: String) {
         selectedID = id
         importing = true
-    }
-}
-
-private struct TimedLyrics: View {
-    let sheet: LyricSheet
-    let song: SpotifyTrack
-    let sample: Date
-    let following: Bool
-    let compact: Bool
-    @Environment(\.accessibilityReduceMotion) private var reducedMotion
-
-    var body: some View {
-        GeometryReader { area in
-            let height = area.size.height
-            let spacing: CGFloat = compact ? 12 : 18
-            TimelineView(.animation(minimumInterval: 0.15, paused: !song.isPlaying)) { clock in
-                let elapsed = song.elapsed(since: sample, at: clock.date)
-                let active = sheet.activeLine(at: elapsed)
-                ScrollViewReader { proxy in
-                    ScrollView {
-                        LazyVStack(alignment: .leading, spacing: spacing) {
-                            ForEach(sheet.lines.indices, id: \.self) { index in
-                                line(sheet.lines[index].text, highlighted: active == index)
-                                    .id(index)
-                            }
-                        }
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, max(18, height / 2 - 16))
-                    }
-                    .scrollIndicators(.hidden)
-                    .onChange(of: following ? active : nil, initial: true) { old, index in
-                        guard following else { return }
-                        let animation: Animation? = old == nil || reducedMotion ? nil : .easeInOut(duration: 0.42)
-                        withAnimation(animation) { proxy.scrollTo(index ?? 0, anchor: .center) }
-                    }
-                    .onChange(of: area.size) { _, _ in
-                        if following { proxy.scrollTo(active ?? 0, anchor: .center) }
-                    }
-                    .mask(LinearGradient(stops: [
-                        .init(color: .clear, location: 0), .init(color: .black, location: 0.16),
-                        .init(color: .black, location: 0.84), .init(color: .clear, location: 1)
-                    ], startPoint: .top, endPoint: .bottom))
-                }
-            }
-        }
-    }
-
-    private func line(_ text: String, highlighted: Bool) -> some View {
-        Text(verbatim: text.isEmpty ? "•••" : text)
-            .font(.system(size: compact ? 20 : 24, weight: .bold))
-            .tracking(-0.48).lineSpacing(3)
-            .fixedSize(horizontal: false, vertical: true)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .foregroundStyle(Color.warmWhite.opacity(highlighted ? 1 : 0.49))
-            .overlay(alignment: .leading) {
-                Capsule().fill(Color.signal).frame(width: 3).offset(x: -12)
-                    .opacity(highlighted ? 1 : 0)
-            }
-            .animation(reducedMotion ? nil : .easeInOut(duration: 0.26), value: highlighted)
-            .accessibilityAddTraits(highlighted ? .isSelected : [])
     }
 }

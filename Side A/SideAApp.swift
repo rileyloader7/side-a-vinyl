@@ -56,6 +56,7 @@ private struct WindowDrag: NSViewRepresentable {
 struct PlayerView: View {
     @ObservedObject var player: Player
     @Environment(\.scenePhase) private var phase
+    @Environment(\.accessibilityReduceMotion) private var reducedMotion
 
     var body: some View {
         GeometryReader { geometry in
@@ -96,7 +97,14 @@ struct PlayerView: View {
             .padding(.leading, 12).padding(.top, 2)
             #endif
         }
-        .background { RoomLight(palette: player.palette) }
+        .background {
+            RoomLight(palette: player.palette)
+            if player.showingLyrics, let song = player.track {
+                LyricLight(palette: player.palette, song: song, sample: player.sample)
+                    .transition(.opacity)
+            }
+        }
+        .animation(reducedMotion ? nil : .easeInOut(duration: 0.42), value: player.showingLyrics)
         .preferredColorScheme(.dark)
         .task(id: player.refreshKey) {
             #if os(macOS)

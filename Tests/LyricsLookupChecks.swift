@@ -1,9 +1,11 @@
 import Foundation
 
-/// HTTP fixtures only. No account, tokens or external service required.
+/// Offline fixtures only. No account, tokens or external service required.
 @main
 struct LyricsLookupChecks {
     static func main() async throws {
+        try sequenceChecks()
+        try motionChecks()
         let song = SpotifyTrack(id: "spotify:track:fixture", title: "Sample + Test (feat. Guest)",
                                 artist: "Årtist, Guest", album: "Fixture & Demo (Deluxe)",
                                 artworkURL: nil, position: 0, duration: 120.2, isPlaying: true)
@@ -122,6 +124,76 @@ struct LyricsLookupChecks {
         precondition(!untimed.timed && untimed.lines[0].text == "Sample")
         print("Passed saved file priority, offline mode, timing and plain text recovery checks.")
         print("Passed automatic lyrics matching, cache, fallback, cooldown, cancellation and retry checks.")
+    }
+
+    private static func motionChecks() throws {
+        let sheet = try LyricSheet(text: "[00:00]First\n[00:03]Second\n[00:03.20]Third\n[00:08]Fourth", timed: true)
+        let sequence = LyricSequence(sheet: sheet, duration: 12)
+        func frame(_ time: Double) -> LyricMotion {
+            LyricMotion(sequence, at: time, reducedMotion: false)
+        }
+        var position = 0.0
+        for tick in 0...1200 {
+            let state = frame(Double(tick) / 100)
+            let lift = state.lift(relativeRow: 0)
+            let next = Double(state.target) + lift - 1
+            precondition(next >= position - 1e-9 && (0...1).contains(state.focus))
+            precondition(state.lift(relativeRow: -1) >= lift && state.lift(relativeRow: 1) <= lift)
+            position = next
+        }
+        let still = frame(8.1)
+        precondition(still.travel > 0 && still.travel < 1)
+        precondition(frame(3.15).focus == 1 && frame(3.4).target == 2)
+        precondition(frame(0.3).target == 0 && still == frame(8.1))
+        let reduced = LyricMotion(sequence, at: 3.2, reducedMotion: true)
+        precondition(reduced.target == 2 && reduced.focus == 1 && reduced.lift(relativeRow: 1) == 1)
+        print("Passed lyric motion, stagger, rapid cues, seek, pause and Reduce Motion checks.")
+    }
+
+    private static func sequenceChecks() throws {
+        let timed = try LyricSheet(text: """
+        [00:05.25]First
+        [00:05.25]First
+        [00:05.25]
+        [00:05.25]Second
+        [00:07.50]♪
+        [00:08]
+        [00:09][Instrumental]
+        [00:12][00:14]Repeat
+        [00:15]
+        """, timed: true)
+        let sequence = LyricSequence(sheet: timed, duration: 18)
+        precondition(!sequence.estimated)
+        precondition(sequence.cues.map(\.start) == [0, 5.25, 7.5, 12, 14, 15])
+        precondition(sequence.cues.map(\.text) == ["", "First\nSecond", "", "Repeat", "Repeat", ""])
+        for (position, index) in [(5.249, 0), (14, 4), (5.25, 1), (99, 5), (-1, 0), (7.5, 2), (12, 3)] {
+            precondition(sequence.index(at: position) == index)
+        }
+
+        let long = Array(repeating: "example", count: 22).joined(separator: " ")
+        let wide = String(repeating: "例", count: 80)
+        let split = try LyricSheet(text: "[00:00]\(long)\n[00:10]\(wide)\n[00:18]End", timed: true)
+        let cues = LyricSequence(sheet: split, duration: 20).cues
+        precondition(cues.count == 5 && cues[0].start == 0 && cues[2].start == 10 && cues[4].start == 18)
+        precondition(zip(cues, cues.dropFirst()).allSatisfy { $0.start < $1.start })
+        precondition(cues.prefix(2).map(\.text).joined(separator: " ") == long)
+        precondition(cues[2...3].map(\.text).joined() == wide)
+        let boundary = try LyricSheet(text: "[offset:500]\n[00:00]Early\n[00:12.5]\(long)", timed: true)
+        let atEnd = LyricSequence(sheet: boundary, duration: 12)
+        precondition(atEnd.cues.map(\.start) == [-0.5, 12] && atEnd.cues.last?.text == long)
+
+        let paragraphs = try LyricSheet(text: "Short\r\n \n\(long)\n\nLast", timed: false)
+        let paced = LyricSequence(sheet: paragraphs, duration: 90)
+        precondition(paced.estimated && paced.cues.first?.start == 0)
+        precondition(paced.cues.count > 3 && paced.cues.allSatisfy { !$0.text.isEmpty && $0.start < 90 })
+        precondition(paced.cues.map(\.text).joined(separator: " ") == "Short \(long) Last")
+        precondition(paced.cues[1].start < paced.cues[2].start - paced.cues[1].start)
+        precondition(paced.index(at: 90) == paced.cues.count - 1)
+        let plain = try LyricSheet(text: "A\nB\nC", timed: false)
+        for duration in [0, -1, .nan, .infinity] as [Double] {
+            precondition(LyricSequence(sheet: plain, duration: duration).cues.map(\.start) == [0, 4, 8])
+        }
+        print("Passed lyric cue timing, gaps, simultaneous lines, seeks and plain text pacing checks.")
     }
 
     private static func query(_ request: URLRequest) -> [String: String] {

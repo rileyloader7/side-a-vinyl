@@ -14,6 +14,7 @@ xcrun swiftc -swift-version 5 -parse-as-library \
     "Side A/RecordStyle.swift" Tests/PlaybackChecks.swift -o "$build/playback"
 "$build/playback"
 xcrun swiftc -swift-version 5 -parse-as-library \
-    "Side A/SpotifyTrack.swift" "Side A/LyricsLookup.swift" "Side A/LyricSheet.swift" Tests/LyricsLookupChecks.swift \
+    "Side A/SpotifyTrack.swift" "Side A/LyricsLookup.swift" "Side A/LyricSheet.swift" "Side A/LyricSequence.swift" \
+    "Side A/LyricMotion.swift" Tests/LyricsLookupChecks.swift \
     -o "$build/lookup"
 "$build/lookup"
