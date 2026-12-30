@@ -6,6 +6,9 @@ struct LyricStage: View {
     let sequence: LyricSequence
     let song: SpotifyTrack
     let sample: Date
+    var monitor = false
+    private var timing = LyricTiming()
+    @AppStorage("lyricSize") private var typeSize: LyricSize = .regular
     @Environment(\.accessibilityReduceMotion) private var reducedMotion
     @Environment(\.colorSchemeContrast) private var contrast
     @Environment(\.scenePhase) private var phase
@@ -16,10 +19,11 @@ struct LyricStage: View {
             let width = area.size.width
             let height = area.size.height
             let base = min(44, max(20, min(width * 0.086, height * 0.137)))
-            let size = base * min(1.25, typeScale)
+            let size = base * min(1.25, typeScale) * (monitor ? 0.85 : typeSize.scale)
             let paused = !song.isPlaying || phase == .background
             TimelineView(.animation(minimumInterval: reducedMotion ? 0.12 : 1 / 60, paused: paused)) { tick in
-                let elapsed = song.elapsed(since: sample, at: tick.date)
+                let position = song.elapsed(since: sample, at: tick.date)
+                let elapsed = LyricTiming.adjusted(position, offset: timing.offset, duration: song.duration)
                 let frame = LyricMotion(sequence, at: elapsed, reducedMotion: reducedMotion)
                 Phrases(sequence: sequence, frame: frame, size: size, height: height,
                         accessible: contrast == .increased, reducedMotion: reducedMotion)

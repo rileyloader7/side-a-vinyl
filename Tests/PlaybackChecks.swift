@@ -109,6 +109,11 @@ struct PlaybackChecks {
             SpotifyBridge.reply(report)
         }
         try await until { player.track == song(false, position: 77) }
+        // A small paused correction is authoritative even inside the usual
+        // playing-clock jitter tolerance.
+        try await until { SpotifyBridge.poll != nil }
+        SpotifyBridge.reply(.track(song(false, position: 77.13)))
+        try await until { player.track == song(false, position: 77.13) }
         observer.cancel()
         if SpotifyBridge.poll != nil { SpotifyBridge.reply(.idle) }
         await observer.value

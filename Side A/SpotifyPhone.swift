@@ -125,10 +125,10 @@ final class SpotifyPhone {
 
     private func nowPlaying(commit: Bool = true) async throws -> SpotifyTrack? {
         let request = URLRequest(url: URL(string: "https://api.spotify.com/v1/me/player/currently-playing")!)
-        let (data, status) = try await playerRequest(request)
+        let (data, status, timing) = try await playerRequest(request)
         try Task.checkCancellation()
         switch status {
-        case 200: sample = try SpotifyWire.playback(data)
+        case 200: sample = try SpotifyWire.playback(data, timing: timing)
         case 204: sample = nil
         case 403: throw SpotifyIssue.forbidden
         default: throw SpotifyIssue.unavailable
@@ -183,7 +183,7 @@ final class SpotifyPhone {
         let endpoint = playing ? "play" : "pause"
         var request = URLRequest(url: URL(string: "https://api.spotify.com/v1/me/player/" + endpoint)!)
         request.httpMethod = "PUT"
-        let (data, status) = try await playerRequest(request)
+        let (data, status, _) = try await playerRequest(request)
         try Task.checkCancellation()
         switch status {
         case 204:
@@ -206,7 +206,7 @@ final class SpotifyPhone {
         }
     }
 
-    private func playerRequest(_ request: URLRequest) async throws -> (Data, Int) {
+    private func playerRequest(_ request: URLRequest) async throws -> (Data, Int, PositionTiming) {
         guard var current = credentials else { throw SpotifyIssue.expired }
         guard !waitForReturn, retryAt <= .now else { throw SpotifyIssue.limit(retryAt, waitForReturn) }
         var refresh = current.expiry.timeIntervalSinceNow < 60
@@ -230,7 +230,10 @@ final class SpotifyPhone {
             if request.httpMethod == "PUT", !current.controlsPlayback { throw SpotifyIssue.permission }
             var authenticated = request
             authenticated.setValue("Bearer \(current.accessToken)", forHTTPHeaderField: "Authorization")
+            // Time only this attempt, excluding token refreshes and any earlier 401.
+            let requested = ProcessInfo.processInfo.systemUptime
             let (data, status) = try await send(authenticated)
+            let timing = PositionTiming(requested: requested, received: ProcessInfo.processInfo.systemUptime)
             try Task.checkCancellation()
             switch status {
             case 401 where attempt == 0 && !refresh:
@@ -240,7 +243,7 @@ final class SpotifyPhone {
                 throw SpotifyIssue.expired
             default:
                 if (200..<300).contains(status) { rateLimitCount = 0 }
-                return (data, status)
+                return (data, status, timing)
             }
         }
         throw SpotifyIssue.unavailable
@@ -529,7 +532,7 @@ private enum SpotifyWire {
         return .restricted
     }
 
-    static func playback(_ data: Data) throws -> Playback? {
+    static func playback(_ data: Data, timing: PositionTiming? = nil) throws -> Playback? {
         struct Payload: Decodable {
             struct Actions: Decodable { let disallows: Playback.Restrictions? }
             let actions: Actions?
@@ -564,7 +567,9 @@ private enum SpotifyWire {
                                 album: item.album?.name ?? "", artworkURL: artwork,
                                 position: duration > 0 ? min(position, duration) : position,
                                 duration: duration, isPlaying: payload.is_playing)
-        return Playback(track: song, disallows: payload.actions?.disallows)
+        // Preserve the zero placeholder when Spotify omits progress.
+        let report = payload.progress_ms == nil ? song : timing?.estimate(song) ?? song
+        return Playback(track: report, disallows: payload.actions?.disallows)
     }
 }
 #endif

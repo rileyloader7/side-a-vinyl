@@ -84,12 +84,14 @@ nonisolated private struct SpotifyEvents {
 
         let track = try property("pTrk")
         let id = (try? get("ID  ", of: track).stringValue) ?? ""
+        let requested = ProcessInfo.processInfo.systemUptime
         let position = max(0, try get("pPos").doubleValue)
+        let timing = PositionTiming(requested: requested, received: ProcessInfo.processInfo.systemUptime)
         let playing = state == code("kPSP")
         if var item = previous, !id.isEmpty, id == item.id, item.artworkURL != nil {
             item.position = position
             item.isPlaying = playing
-            return item
+            return timing.estimate(item)
         }
 
         guard let title = try get("pnam", of: track).stringValue, !title.isEmpty else { return nil }
@@ -98,12 +100,13 @@ nonisolated private struct SpotifyEvents {
         let url = (try? get("aUrl", of: track).stringValue).flatMap(URL.init(string:))
         // Desktop exposes duration in milliseconds and player position in seconds.
         let duration = max(0, (try? get("pDur", of: track).doubleValue) ?? 0) / 1000
-        return SpotifyTrack(
+        let item = SpotifyTrack(
             id: id.isEmpty ? "\(title)\n\(artist)\n\(album)" : id,
             title: title, artist: artist, album: album,
             artworkURL: url?.scheme == "https" ? url : nil,
             position: position, duration: duration, isPlaying: playing
         )
+        return timing.estimate(item)
     }
 
     private func get(_ name: String, of container: Descriptor = .null()) throws -> Descriptor {

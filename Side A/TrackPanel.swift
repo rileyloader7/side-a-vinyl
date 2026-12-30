@@ -3,6 +3,8 @@ import SwiftUI
 struct TrackPanel: View {
     @ObservedObject var player: Player
     let horizontal: Bool
+    var revealed = false
+    private var display = DisplayPreferences()
 
     var body: some View {
         GeometryReader { geometry in
@@ -10,18 +12,27 @@ struct TrackPanel: View {
             let w = geometry.size.width
             if player.showingLyrics, let song = player.track {
                 let short = h < 400
-                let inset = min(48, max(18, w * 0.065))
+                let inset = display.artwork == .words ? max(w * 0.08, (w - 790) / 2) : min(52, max(18, w * 0.069))
                 VStack(spacing: 0) {
-                    LyricsView(player: player, song: song, compact: short)
-                    TimeDisplay(track: song, sample: player.sample)
-                        .padding(.top, short ? 4 : 10)
-                    transport(compact: true)
-                        .padding(.top, short ? 3 : 10)
+                    LyricsView(player: player, song: song, compact: short,
+                               showInfo: display.info, showSleeve: display.artwork == .record,
+                               showOptions: revealed || display.controls)
+                    if display.timeline {
+                        TimeDisplay(track: song, sample: player.sample)
+                            .padding(.top, short ? 4 : 10)
+                    }
+                    if display.controls {
+                        transport(compact: true)
+                            .padding(.top, short ? 3 : 10)
+                    }
                 }
                 .padding(.horizontal, inset)
                 .padding(.top, horizontal ? min(42, h * 0.064) : 6)
                 .padding(.bottom, horizontal ? min(38, h * 0.052) : 8)
                 .frame(width: w, height: h)
+            } else if display.artwork != .record && player.track != nil {
+                album(width: min(w, 540), height: h)
+                    .frame(width: w, height: h)
             } else {
                 album(width: w, height: h)
             }
@@ -30,18 +41,26 @@ struct TrackPanel: View {
     }
 
     private func album(width w: CGFloat, height h: CGFloat) -> some View {
-        let stacked = horizontal && h >= 450
+        let featuredCover = display.artwork != .record && player.track != nil && h >= 420
+        let stacked = (horizontal && h >= 450) || featuredCover
         let short = h < 300
         let margin = min(49, w * (stacked ? 0.085 : 0.078))
         let width = w - 2*margin
-        let art = min(width * 0.9, max(124, h * 0.45 - 13))
+        let reserved: CGFloat = (display.info ? 74 : 0) + (display.timeline ? 42 : 0)
+            + (display.controls ? 140 : 0) + 48
+        let art = featuredCover ? min(width, max(60, h - reserved))
+            : min(width * 0.9, max(124, h * 0.45 - 13))
         let compactArt = min(width*0.28, h*0.30)
         return VStack(spacing: 0) {
             Spacer(minLength: 4)
             if stacked {
                 Sleeve(player: player).frame(width: art, height: art)
-                Spacer(minLength: 14)
-                trackText(centered: true, small: h < 510)
+                if display.info || player.track == nil {
+                    Spacer(minLength: 10)
+                    trackText(centered: true, small: h < 510)
+                }
+            } else if !display.info && player.track != nil {
+                Sleeve(player: player).frame(width: compactArt, height: compactArt)
             } else {
                 HStack(spacing: width*0.05) {
                     Sleeve(player: player).frame(width: compactArt, height: compactArt)
@@ -50,11 +69,15 @@ struct TrackPanel: View {
             }
             Spacer(minLength: 10)
             if let track = player.track {
-                TimeDisplay(track: track, sample: player.sample)
-                Spacer(minLength: 6)
-                transport(compact: short || h < 505 && stacked)
-                Spacer(minLength: 8)
-                source(compact: short)
+                if display.timeline {
+                    TimeDisplay(track: track, sample: player.sample)
+                    Spacer(minLength: 6)
+                }
+                if display.controls {
+                    transport(compact: short || h < 505 && stacked)
+                    Spacer(minLength: 8)
+                    source(compact: short || h < 450)
+                }
             } else {
                 Button { player.primaryAction() } label: {
                     Label(player.needsPermission ? "Automation settings" : "Choose music",
@@ -149,9 +172,11 @@ struct TrackPanel: View {
     @ViewBuilder private func source(compact: Bool) -> some View {
         if player.preview {
             VStack(spacing: compact ? 0 : 4) {
-                Text(player.playing ? "Return the arm to pause" : "Drag the tonearm onto the record")
-                    .font(.system(size: compact ? 12 : 13)).foregroundStyle(.white.opacity(0.72))
-                    .lineLimit(1).minimumScaleFactor(0.78)
+                if display.artwork == .record {
+                    Text(player.playing ? "Return the arm to pause" : "Drag the tonearm onto the record")
+                        .font(.system(size: compact ? 12 : 13)).foregroundStyle(.white.opacity(0.72))
+                        .lineLimit(1).minimumScaleFactor(0.78)
+                }
                 Button { player.primaryAction() } label: {
                     HStack(spacing: 7) {
                         Text("Silent preview").foregroundStyle(.white.opacity(0.58))
@@ -191,6 +216,7 @@ struct TrackPanel: View {
 private struct TimeDisplay: View {
     let track: SpotifyTrack
     let sample: Date
+    @AppStorage("showTimeLabels") private var showLabels = true
     var body: some View {
         TimelineView(.animation(minimumInterval: 0.25, paused: !track.isPlaying)) { time in
             let elapsed = track.elapsed(since: sample, at: time.date)
@@ -202,13 +228,15 @@ private struct TimeDisplay: View {
                             Capsule().fill(Color.warmWhite).frame(width: max(0, area.size.width * fraction))
                         }
                 }.frame(height: 4)
-                HStack {
-                    Text(timestamp(elapsed))
-                    Spacer()
-                    Text(track.duration > 0 ? timestamp(track.duration) : "–:––")
+                if showLabels {
+                    HStack {
+                        Text(timestamp(elapsed))
+                        Spacer()
+                        Text(track.duration > 0 ? timestamp(track.duration) : "–:––")
+                    }
+                    .font(.system(size: 12, weight: .medium, design: .rounded)).monospacedDigit()
+                    .foregroundStyle(.white.opacity(0.63))
                 }
-                .font(.system(size: 12, weight: .medium, design: .rounded)).monospacedDigit()
-                .foregroundStyle(.white.opacity(0.63))
             }
             .accessibilityElement(children: .combine)
             .accessibilityLabel("Playback progress")
@@ -218,6 +246,26 @@ private struct TimeDisplay: View {
     private func timestamp(_ value: Double) -> String {
         let seconds = Int(max(0, value))
         return String(format: "%d:%02d", seconds/60, seconds%60)
+    }
+}
+
+struct SleeveArt: View {
+    @ObservedObject var player: Player
+    var body: some View {
+        Group {
+            if player.preview {
+                Image("Preview").resizable().interpolation(.high).scaledToFit()
+            } else if let art = player.cover {
+                Image(decorative: art, scale: 1).resizable().interpolation(.high).scaledToFit()
+            } else {
+                ZStack {
+                    LinearGradient(colors: [Color(white: 0.21), Color(white: 0.114)],
+                                   startPoint: .topLeading, endPoint: .bottomTrailing)
+                    Image(systemName: "music.note").font(.largeTitle).foregroundStyle(.secondary)
+                }
+            }
+        }
+        .aspectRatio(1, contentMode: .fit)
     }
 }
 
@@ -235,20 +283,7 @@ struct Sleeve: View {
             else if player.preview { player.showingDetails = true }
             else { player.primaryAction() }
         } label: {
-            Group {
-                if player.preview {
-                    Image("Preview").resizable().interpolation(.high).scaledToFit()
-                } else if let art = player.cover {
-                    Image(decorative: art, scale: 1).resizable().interpolation(.high).scaledToFit()
-                } else {
-                    ZStack {
-                        LinearGradient(colors: [Color(white: 0.21), Color(white: 0.114)],
-                                       startPoint: .topLeading, endPoint: .bottomTrailing)
-                        Image(systemName: "music.note").font(.largeTitle).foregroundStyle(.secondary)
-                    }
-                }
-            }
-            .aspectRatio(1, contentMode: .fit)
+            SleeveArt(player: player)
             .clipShape(RoundedRectangle(cornerRadius: corners))
             .shadow(color: .black.opacity(0.45), radius: 14, x: 0, y: 9)
         }

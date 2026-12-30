@@ -5,6 +5,11 @@ struct LyricsView: View {
     @ObservedObject var player: Player
     let song: SpotifyTrack
     let compact: Bool
+    var showInfo = true
+    var showSleeve = true
+    var showOptions = false
+    var monitor = false
+    private var timing = LyricTiming()
     @State private var sequence: LyricSequence?
     @Environment(\.accessibilityReduceMotion) private var reducedMotion
     @AppStorage("automaticLyrics") private var automatic = true
@@ -31,17 +36,27 @@ struct LyricsView: View {
 
     var body: some View {
         VStack(spacing: compact ? 5 : 12) {
-            header
+            if showInfo { header }
             Group {
                 if case .available(let sheet, _) = current, let sequence {
-                    LyricStage(sequence: sequence, song: song, sample: player.sample)
+                    LyricStage(sequence: sequence, song: song, sample: player.sample, monitor: monitor)
                         .id(sheet.id)
                         .transition(.opacity)
+                } else if monitor {
+                    if case .loading = current { ProgressView() }
+                    else { Text(current.title).font(.headline) }
                 } else {
                     placeholder
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .overlay(alignment: .topTrailing) {
+            if !showInfo && !monitor {
+                options
+                    .opacity(showOptions ? 1 : 0).allowsHitTesting(showOptions)
+                    .accessibilityHidden(!showOptions)
+            }
         }
         .task(id: query) {
             let request = query
@@ -88,8 +103,10 @@ struct LyricsView: View {
     private var header: some View {
         let side: CGFloat = compact ? 44 : 54
         return HStack(spacing: 0) {
-            Sleeve(player: player).frame(width: side, height: side)
-                .padding(.trailing, 12)
+            if showSleeve {
+                Sleeve(player: player).frame(width: side, height: side)
+                    .padding(.trailing, 12)
+            }
             Button { player.showingDetails = true } label: {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(song.title).font(.system(size: compact ? 17 : 20, weight: .semibold))
@@ -115,34 +132,51 @@ struct LyricsView: View {
                         .frame(width: 44, height: 44).contentShape(Rectangle())
                 }.accessibilityLabel("View song in Spotify")
             }
-            Menu {
-                if current.online {
-                    Link("Lyrics from LRCLIB ↗", destination: URL(string: "https://lrclib.net")!)
-                }
-                Button(current.imported ? "Replace lyrics…" : "Import lyrics…", systemImage: "doc.badge.plus") {
-                    chooseFile(for: song.id)
-                }
-                if current.imported {
-                    Button("Remove lyrics", systemImage: "trash", role: .destructive) {
-                        selectedID = song.id
-                        removing = true
+            options
+        }.buttonStyle(.plain)
+    }
+
+    private var options: some View {
+        Menu {
+            Button("Lyric timing…", systemImage: "waveform") { player.openSettings(.lyrics) }
+            Menu("\(timing.profile.rawValue) · \(timing.summary)") {
+                Picker("Speakers", selection: timing.$profile) {
+                    ForEach(LyricTiming.Profile.allCases, id: \.self) { profile in
+                        Text(profile.rawValue).tag(profile)
                     }
                 }
-                #if os(iOS)
-                Button("Spotify connection", systemImage: "person.crop.circle") { player.showingConnection = true }
-                #endif
                 Divider()
-                Button("Hide lyrics", systemImage: "quote.bubble") { player.showingLyrics = false }
-            } label: {
-                Image(systemName: "ellipsis")
-                    .font(.system(size: 16, weight: .bold))
-                    .frame(width: 32, height: 32).background(.white.opacity(0.1), in: Circle())
-                    .frame(width: 44, height: 44).contentShape(Rectangle())
+                Button("Earlier by 0.1 s") { timing.earlier() }
+                Button("Later by 0.1 s") { timing.later() }
+                Button("Reset timing") { timing.reset() }
             }
-            .menuIndicator(.hidden).fixedSize()
-            .accessibilityLabel("Lyrics options").help("Lyrics options")
-            .padding(.trailing, -6)
-        }.buttonStyle(.plain)
+            Divider()
+            if current.online {
+                Link("Lyrics from LRCLIB ↗", destination: URL(string: "https://lrclib.net")!)
+            }
+            Button(current.imported ? "Replace lyrics…" : "Import lyrics…", systemImage: "doc.badge.plus") {
+                chooseFile(for: song.id)
+            }
+            if current.imported {
+                Button("Remove lyrics", systemImage: "trash", role: .destructive) {
+                    selectedID = song.id
+                    removing = true
+                }
+            }
+            #if os(iOS)
+            Button("Spotify connection", systemImage: "person.crop.circle") { player.showingConnection = true }
+            #endif
+            Divider()
+            Button("Hide lyrics", systemImage: "quote.bubble") { player.showingLyrics = false }
+        } label: {
+            Image(systemName: "ellipsis")
+                .font(.system(size: 16, weight: .bold))
+                .frame(width: 32, height: 32).background(.white.opacity(0.1), in: Circle())
+                .frame(width: 44, height: 44).contentShape(Rectangle())
+        }
+        .menuIndicator(.hidden).buttonStyle(.plain).fixedSize()
+        .accessibilityLabel("Lyrics options").help("Lyrics options")
+        .padding(.trailing, -6)
     }
 
     @ViewBuilder private var placeholder: some View {

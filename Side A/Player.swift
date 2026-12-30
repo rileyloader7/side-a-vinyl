@@ -30,7 +30,24 @@ final class Player: ObservableObject {
     @Published private(set) var palette = PressingPalette.preview
     @Published private(set) var commanding = false
     @Published var message: String?
-    @Published var showingLyrics = false
+    enum SettingsPage: String, CaseIterable {
+        case display = "Display"
+        case record = "Record"
+        case lyrics = "Lyrics"
+    }
+
+    @Published var settingsPage: SettingsPage = .display
+    @Published var showingLyrics = UserDefaults.standard.bool(forKey: "showLyrics") {
+        didSet {
+            if showingLyrics != oldValue { UserDefaults.standard.set(showingLyrics, forKey: "showLyrics") }
+        }
+    }
+
+    func openSettings(_ page: SettingsPage = .display) {
+        settingsPage = page
+        showingSettings = true
+    }
+
     @Published var showingSpeed = false
     @Published var showingSettings = false
     @Published var showingHelp = false
@@ -221,14 +238,15 @@ final class Player: ObservableObject {
     }
 
     private func accept(_ song: SpotifyTrack) {
-        // Let the local clock run between samples. Correct it after seeking,
-        // on a play/pause transition, and when the track changes.
+        // Ignore small timing variations while playing. On pause the exact
+        // reported position wins, even just after an optimistic local stop.
         let now = Date.now
         if let previous = track, previous.id == song.id,
            previous.title == song.title, previous.artist == song.artist, previous.album == song.album,
            previous.duration == song.duration, previous.artworkURL == song.artworkURL,
            previous.isPlaying == song.isPlaying,
-           abs(previous.elapsed(since: sample, at: now) - song.position) < 0.55 {
+           song.isPlaying ? abs(previous.elapsed(since: sample, at: now) - song.position) < 0.55
+                          : previous.position == song.position {
             loadArt(song.artworkURL)
             return
         }

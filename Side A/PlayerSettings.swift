@@ -32,14 +32,31 @@ struct PlayerSettings: View {
             }
             .buttonStyle(.plain)
             .padding(.horizontal, 14).padding(.vertical, 10)
+            if !help {
+                Picker("Settings section", selection: $player.settingsPage) {
+                    ForEach(Player.SettingsPage.allCases, id: \.self) { page in
+                        Text(page.rawValue).tag(page)
+                    }
+                }
+                .labelsHidden().pickerStyle(.segmented).controlSize(.large)
+                .padding(.horizontal, 24).padding(.bottom, 16)
+            }
             ScrollView {
                 Group {
-                    if help { instructions } else { controls }
+                    if help {
+                        instructions
+                    } else {
+                        switch player.settingsPage {
+                        case .display: DisplaySettings(player: player)
+                        case .record: controls
+                        case .lyrics: lyrics
+                        }
+                    }
                 }
                 .padding(.horizontal, 24).padding(.bottom, 22)
                 .frame(maxWidth: 560)
                 .frame(maxWidth: .infinity)
-            }.id(help)
+            }.id(help ? "help" : player.settingsPage.rawValue)
         }
         .foregroundStyle(Color.warmWhite).tint(.signal)
         .background {
@@ -49,7 +66,7 @@ struct PlayerSettings: View {
         }
         .preferredColorScheme(.dark)
         #if os(macOS)
-        .frame(width: 460, height: 552)
+        .frame(width: 484, height: 572)
         #endif
     }
 
@@ -92,6 +109,30 @@ struct PlayerSettings: View {
                     }
                 }
             }
+            Text("Select a vinyl layout in Display to see your record on the player.")
+                .font(.subheadline).foregroundStyle(.white.opacity(0.68))
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var lyrics: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            if player.showingLyrics, let song = player.track {
+                LyricsView(player: player, song: song, compact: true, showInfo: false, monitor: true)
+                    .padding(.horizontal, 18)
+                    .frame(height: 128)
+                    .background(LinearGradient(colors: [player.palette.shade.opacity(0.67),
+                                                       player.palette.light.opacity(0.22)],
+                                               startPoint: .leading, endPoint: .trailing))
+                    .clipShape(RoundedRectangle(cornerRadius: 15))
+            } else if player.track != nil {
+                Button { player.showingLyrics = true } label: {
+                    Label("Show lyrics to check timing", systemImage: "quote.bubble")
+                        .font(.headline).frame(maxWidth: .infinity, minHeight: 48)
+                        .background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 12))
+                }.buttonStyle(.plain)
+            }
+            LyricTimingEditor()
             Divider()
             VStack(alignment: .leading, spacing: 5) {
                 Toggle("Automatic lyrics", isOn: $automatic).font(.headline).toggleStyle(.switch)
@@ -160,7 +201,9 @@ struct PlayerSettings: View {
             tip("music.note", "Connect Spotify", "Tap Connect Spotify and follow the setup steps. Play a song in Spotify, then come back here. Spotify requires Premium and an active device for playback controls.")
             tip("playpause.fill", "Move the needle", "Drag the end of the arm over the grooves to play. Return it to the rest to pause. You can also tap the record. The preview is silent.")
             #endif
-            tip("opticaldisc", "Change the record", "Open the sliders at the top left to pick a label and vinyl colour. Your choices stay on this device. Each label takes its colours from the album cover.")
+            tip("rectangle.split.2x1", "Choose a layout", "Open Settings → Display. Cover + lyrics leaves just the sleeve and words. Pick any preset, then change the title, progress, controls or background. Tap or move the pointer to reveal hidden controls.")
+            tip("waveform", "Match your speakers", "In Settings → Lyrics, select Sonos. If you hear the words first, choose Earlier. If you see them first, choose Later. Adjustments affect lyrics alone. Choose Standard when you switch back. Each profile is saved on this device.")
+            tip("opticaldisc", "Change the record", "Open the sliders at the top left and select Record to pick a label and vinyl colour. Your choices stay on this device. Each label takes its colours from the album cover.")
             tip("metronome", "Set the speed", "The record aims for 12 turns per song. Select RPM and tap four beats to match the music. This changes the animation only. A new track restores automatic speed.")
             tip("quote.bubble", "Follow the words", "Select the speech bubble to read lyrics beside the record or below it in portrait. Each line lifts into focus as the song plays. For plain text, Side A estimates the timing. Pause to hold a line or select the bubble again to see the cover.")
             tip("doc", "Use your own lyrics", "Choose Import lyrics to add a timed .lrc or plain .txt file. Use the ••• menu in Lyrics to replace or remove a saved copy. Files stay on this device.")

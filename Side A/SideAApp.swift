@@ -17,7 +17,7 @@ struct SideAApp: App {
         .windowResizability(.contentMinSize)
         .commands {
             CommandGroup(replacing: .appSettings) {
-                Button("Settings…") { player.showingSettings = true }
+                Button("Settings…") { player.openSettings() }
                     .keyboardShortcut(",", modifiers: .command)
             }
             CommandGroup(after: .toolbar) {
@@ -26,7 +26,10 @@ struct SideAApp: App {
                 }
                 .keyboardShortcut("l", modifiers: .command)
                 .disabled(player.track == nil && !player.showingLyrics)
-                Button("Customise Record…") { player.showingSettings = true }
+                Button("Customise Display…") { player.openSettings() }
+                Button("Customise Record…") { player.openSettings(.record) }
+                Button("Lyric Timing…") { player.openSettings(.lyrics) }
+                    .keyboardShortcut("t", modifiers: [.command, .shift])
             }
             CommandGroup(replacing: .help) {
                 Button("Side A Help") { player.showingHelp = true }
@@ -56,55 +59,9 @@ private struct WindowDrag: NSViewRepresentable {
 struct PlayerView: View {
     @ObservedObject var player: Player
     @Environment(\.scenePhase) private var phase
-    @Environment(\.accessibilityReduceMotion) private var reducedMotion
 
     var body: some View {
-        GeometryReader { geometry in
-            let size = geometry.size
-            let lyrics = player.showingLyrics && player.track != nil
-            let wide = size.width > size.height * 1.08 ||
-                (lyrics && size.width >= 700 && size.width >= size.height * 0.9)
-            let layout = wide ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
-            let width = lyrics
-                ? max(min(size.width * 0.43, 600), min(330, size.width * 0.5))
-                : max(min(size.width * 0.38, 520), min(300, size.width * 0.5))
-            let height = lyrics
-                ? max(size.height * 0.54, min(size.height * 0.60, 370))
-                : max(size.height * 0.40, min(size.height * 0.48, 320))
-
-            // Keep a single turntable mounted, including its current rotation
-            // and grip, when switching between the sleeve and the lyrics.
-            layout {
-                Turntable(player: player)
-                TrackPanel(player: player, horizontal: wide)
-                    .frame(width: wide ? width : nil, height: wide ? nil : height)
-            }
-        }
-        .overlay(alignment: .topLeading) {
-            Button { player.showingSettings = true } label: {
-                Image(systemName: "slider.horizontal.3")
-                    .font(.system(size: 16, weight: .medium))
-                    .foregroundStyle(Color.warmWhite.opacity(0.88))
-                    .frame(width: 34, height: 34)
-                    .background(.ultraThinMaterial, in: Circle())
-                    .overlay { Circle().stroke(.white.opacity(0.1), lineWidth: 0.8) }
-                    .frame(width: 44, height: 44).contentShape(Rectangle())
-            }
-            .buttonStyle(.plain).accessibilityLabel("Settings").help("Settings")
-            #if os(macOS)
-            .padding(.leading, 12).padding(.top, 32)
-            #else
-            .padding(.leading, 12).padding(.top, 2)
-            #endif
-        }
-        .background {
-            RoomLight(palette: player.palette)
-            if player.showingLyrics, let song = player.track {
-                LyricLight(palette: player.palette, song: song, sample: player.sample)
-                    .transition(.opacity)
-            }
-        }
-        .animation(reducedMotion ? nil : .easeInOut(duration: 0.42), value: player.showingLyrics)
+        PlayerSurface(player: player)
         .preferredColorScheme(.dark)
         .task(id: player.refreshKey) {
             #if os(macOS)

@@ -39,6 +39,21 @@ struct PlayerChecks {
         let song = SpotifyTrack(id: "spotify:track:sample", title: "Song", artist: "Artist",
             album: "Album", artworkURL: nil, position: 170, duration: 180, isPlaying: true)
         precondition(song.spotifyID == "sample" && song.elapsed(since: now, at: later) == 180)
-        print("Passed tonearm, speed, tap tempo, clock and playback checks.")
+
+        let timing = PositionTiming(requested: 10, received: 10.2)
+        let received = timing.estimate(song, at: 10.2)
+        precondition(abs(received.position - 170.1) < 1e-8)
+        // The local clock should include the correction just once.
+        precondition(abs(received.elapsed(since: now, at: now.addingTimeInterval(1)) - 171.1) < 1e-8)
+        precondition(abs(timing.estimate(song, at: 10.24).position - 170.14) < 1e-8)
+        precondition(PositionTiming(requested: 0, received: 10).estimate(song, at: 10).position == 170.25)
+        precondition(timing.estimate(song, at: 20).position == 170.25)
+        precondition(timing.estimate(song, at: 9) == song)
+        var ending = song
+        ending.position = 179.95
+        precondition(timing.estimate(ending, at: 10.2).position == 180)
+        ending.isPlaying = false
+        precondition(timing.estimate(ending, at: 10.2) == ending)
+        print("Passed tonearm, speed, tap tempo, clock, position timing and playback checks.")
     }
 }
