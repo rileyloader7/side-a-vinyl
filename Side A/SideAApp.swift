@@ -2,10 +2,12 @@ import SwiftUI
 
 @main
 struct SideAApp: App {
+    @StateObject private var player = Player()
+
     var body: some Scene {
         #if os(macOS)
         Window("Side A", id: "turntable") {
-            PlayerView()
+            PlayerView(player: player)
                 .frame(minWidth: 720, minHeight: 460)
                 .ignoresSafeArea()
                 .background(WindowDrag())
@@ -13,8 +15,21 @@ struct SideAApp: App {
         .defaultSize(width: 976, height: 590)
         .windowStyle(.hiddenTitleBar)
         .windowResizability(.contentMinSize)
+        .commands {
+            CommandGroup(replacing: .appSettings) {
+                Button("Settings…") { player.showingSettings = true }
+                    .keyboardShortcut(",", modifiers: .command)
+            }
+            CommandGroup(after: .toolbar) {
+                Button("Customise Record…") { player.showingSettings = true }
+            }
+            CommandGroup(replacing: .help) {
+                Button("Side A Help") { player.showingHelp = true }
+                    .keyboardShortcut("?", modifiers: .command)
+            }
+        }
         #else
-        WindowGroup { PlayerView() }
+        WindowGroup { PlayerView(player: player) }
         #endif
     }
 }
@@ -34,7 +49,7 @@ private struct WindowDrag: NSViewRepresentable {
 #endif
 
 struct PlayerView: View {
-    @StateObject private var player = Player()
+    @ObservedObject var player: Player
     @Environment(\.scenePhase) private var phase
 
     var body: some View {
@@ -56,6 +71,23 @@ struct PlayerView: View {
                 }
             }
         }
+        .overlay(alignment: .topLeading) {
+            Button { player.showingSettings = true } label: {
+                Image(systemName: "slider.horizontal.3")
+                    .font(.system(size: 16, weight: .medium))
+                    .foregroundStyle(Color.warmWhite.opacity(0.88))
+                    .frame(width: 34, height: 34)
+                    .background(.ultraThinMaterial, in: Circle())
+                    .overlay { Circle().stroke(.white.opacity(0.1), lineWidth: 0.8) }
+                    .frame(width: 44, height: 44).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).accessibilityLabel("Settings").help("Settings")
+            #if os(macOS)
+            .padding(.leading, 12).padding(.top, 32)
+            #else
+            .padding(.leading, 12).padding(.top, 2)
+            #endif
+        }
         .background { RoomLight(palette: player.palette) }
         .preferredColorScheme(.dark)
         .task(id: player.refreshKey) {
@@ -76,6 +108,8 @@ struct PlayerView: View {
         #if os(iOS)
         .sheet(isPresented: $player.showingConnection) { ConnectionView(player: player) }
         #endif
+        .sheet(isPresented: $player.showingSettings) { PlayerSettings(player: player) }
+        .sheet(isPresented: $player.showingHelp) { PlayerSettings(player: player, helpOnly: true) }
         .sheet(isPresented: $player.showingLyrics) { LyricsView(player: player) }
         .sheet(isPresented: $player.showingSpeed) { SpeedView(player: player) }
         .alert("Playback", isPresented: Binding(get: { player.message != nil }, set: { if !$0 { player.message = nil } })) {

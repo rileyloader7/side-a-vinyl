@@ -96,13 +96,10 @@ struct TrackPanel: View {
                 ZStack {
                     Circle().fill(Color.warmWhite)
                         .shadow(color: .black.opacity(0.3), radius: 9, y: 5)
-                    if player.commanding { ProgressView().controlSize(.small).tint(.black) }
-                    else {
-                        Image(systemName: player.playing ? "pause.fill" : "play.fill")
-                            .foregroundStyle(Color(white: 0.11))
-                            .font(.system(size: compact ? 22 : 26,weight: .bold))
-                            .offset(x: player.playing ? 0 : 2)
-                    }
+                    Image(systemName: player.playing ? "pause.fill" : "play.fill")
+                        .foregroundStyle(Color(white: 0.11))
+                        .font(.system(size: compact ? 22 : 26,weight: .bold))
+                        .offset(x: player.playing ? 0 : 2)
                 }.frame(width: compact ? 56 : 66, height: compact ? 56 : 66)
                     .contentShape(Circle())
             }.disabled(!player.canControl)

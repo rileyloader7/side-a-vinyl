@@ -15,6 +15,11 @@ final class SpotifyPhone {
     private var control: Task<Void, Error>?
     private var controlID = UUID()
     private var playback: SpotifyWire.Playback?
+    private var sample: SpotifyWire.Playback?
+
+    // A poll is provisional until Player has ruled out an out-of-date
+    // response. Keep restrictions and controls aligned with the accepted state.
+    func commitSample() { playback = sample }
     private var generation = UUID()
     private var retryAt = Date.distantPast
     private var rateLimitCount = 0
@@ -83,6 +88,7 @@ final class SpotifyPhone {
         inFlight?.cancel()
         inFlight = nil
         playback = nil
+        sample = nil
     }
 
     func canSetPlaying(_ playing: Bool) -> Bool {
@@ -111,23 +117,24 @@ final class SpotifyPhone {
         let original = generation
         let task = Task {
             defer { if original == generation { inFlight = nil } }
-            return try await self.nowPlaying()
+            return try await self.nowPlaying(commit: false)
         }
         inFlight = task
         return try await task.value
     }
 
-    private func nowPlaying() async throws -> SpotifyTrack? {
+    private func nowPlaying(commit: Bool = true) async throws -> SpotifyTrack? {
         let request = URLRequest(url: URL(string: "https://api.spotify.com/v1/me/player/currently-playing")!)
         let (data, status) = try await playerRequest(request)
         try Task.checkCancellation()
         switch status {
-        case 200: playback = try SpotifyWire.playback(data)
-        case 204: playback = nil
+        case 200: sample = try SpotifyWire.playback(data)
+        case 204: sample = nil
         case 403: throw SpotifyIssue.forbidden
         default: throw SpotifyIssue.unavailable
         }
-        return playback?.track
+        if commit { commitSample() }
+        return sample?.track
     }
 
     func setPlaying(_ playing: Bool) async throws {
@@ -140,7 +147,9 @@ final class SpotifyPhone {
         let operation = Task {
             defer { if controlID == stamp { control = nil } }
             // Let a pending token rotation finish before issuing the PUT.
-            if let inFlight { _ = try await inFlight.value }
+            if let inFlight, let updated = try await inFlight.value, updated.id != expected {
+                throw SpotifyIssue.changed
+            }
             try Task.checkCancellation()
             try await changePlayback(playing, expected: expected)
         }
@@ -178,7 +187,12 @@ final class SpotifyPhone {
         try Task.checkCancellation()
         switch status {
         case 204:
-            self.playback?.track.isPlaying = playing
+            // The restrictions on the previous snapshot describe the old
+            // state (for example, “cannot resume” while already playing).
+            // Let Spotify evaluate a queued reverse tap in the new state.
+            var updated = playback.track
+            updated.isPlaying = playing
+            self.playback = SpotifyWire.Playback(track: updated, disallows: nil)
         case 403:
             let issue = SpotifyWire.controlError(data)
             if case .permission = issue, var updated = self.credentials {

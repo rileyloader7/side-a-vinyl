@@ -32,8 +32,12 @@ final class Player: ObservableObject {
     @Published var message: String?
     @Published var showingLyrics = false
     @Published var showingSpeed = false
+    @Published var showingSettings = false
+    @Published var showingHelp = false
     @Published var tapTempo: Double?
     private var change = UUID()
+    private var sync = PlaybackSync()
+    private var uptime: TimeInterval { ProcessInfo.processInfo.systemUptime }
     @Published private(set) var sample = Date.now
     @Published private(set) var needsPermission = false
     @Published private(set) var connected = false
@@ -57,7 +61,8 @@ final class Player: ObservableObject {
     var rpm: Double { RecordSpeed.rpm(duration: track?.duration ?? 0, tempo: tapTempo) }
 
     var canControl: Bool {
-        if commanding || track == nil { return false }
+        guard track != nil else { return false }
+        if commanding { return true }
         #if os(iOS)
         if !preview { return spotify.canSetPlaying(!playing) }
         #endif
@@ -79,13 +84,26 @@ final class Player: ObservableObject {
         #endif
     }
 
+    private func display(_ target: Bool) {
+        guard var song = track, target != song.isPlaying else { return }
+        let now = Date.now
+        song.position = song.elapsed(since: sample, at: now)
+        song.isPlaying = target
+        sample = now
+        track = song
+    }
+
     func setPlaying(_ target: Bool) {
-        guard target != playing, canControl else { return }
-        if preview { togglePreview(); return }
+        guard let before = track, target != before.isPlaying, canControl else { return }
+        // Commit the visual state in the gesture's own transaction, before the
+        // drag state clears. During a request, further taps set the final goal.
+        display(target)
+        guard !preview, !commanding else { return }
         let request = UUID()
         change = request
         commanding = true
         Task {
+            var acknowledged = before.isPlaying
             defer {
                 if change == request {
                     commanding = false
@@ -93,19 +111,18 @@ final class Player: ObservableObject {
                 }
             }
             do {
-                try await spotify.setPlaying(target)
-                guard change == request, var song = track else { return }
-                let now = Date.now
-                song.position = song.elapsed(since: sample, at: now)
-                song.isPlaying = target
-                sample = now
-                track = song
-                // Spotify accepts the command before all clients see its effect.
-                try await Task.sleep(for: .milliseconds(550))
-            } catch is CancellationError {
-                return
+                // One writer. If the user changes their mind before Spotify
+                // replies, send only the latest outstanding choice.
+                while change == request, let song = track, song.id == before.id,
+                      acknowledged != song.isPlaying {
+                    try await spotify.setPlaying(song.isPlaying)
+                    guard change == request else { return }
+                    acknowledged = song.isPlaying
+                    sync.acknowledged(song, at: uptime)
+                }
             } catch {
-                guard request == change else { return }
+                guard change == request else { return }
+                display(acknowledged)
                 #if os(iOS)
                 if !spotify.connected {
                     connected = false
@@ -113,18 +130,17 @@ final class Player: ObservableObject {
                     return
                 }
                 #endif
-                message = error.localizedDescription
+                if !(error is CancellationError) { message = error.localizedDescription }
             }
         }
     }
 
     func togglePreview() {
-        guard preview, var demo = track else { return }
-        let now = Date.now
-        demo.position = demo.elapsed(since: sample, at: now)
-        demo.isPlaying.toggle()
-        sample = now
-        track = demo
+        if preview { setPlaying(!playing) }
+    }
+
+    private func shouldAccept(_ song: SpotifyTrack?) -> Bool {
+        sync.accept(current: track, report: song, at: uptime)
     }
 
     func observePlayback() async {
@@ -138,46 +154,57 @@ final class Player: ObservableObject {
                 continue
             }
             let observedChange = change
-            let delay: Double
+            var delay: Double
             #if os(macOS)
             let response = await spotify.read()
             guard !Task.isCancelled, observedChange == change else { return }
             needsPermission = response == .denied
             switch response {
             case .track(let song):
-                accept(song)
-                delay = 1
+                if shouldAccept(song) { accept(song); delay = 0.8 }
+                else { delay = 0.28 }
             case .denied:
                 wait("Allow Spotify access", "In Privacy & Security → Automation, enable Spotify for Side A.")
                 delay = 6
-            case .idle, .notRunning:
-                if !preview {
-                    wait("Ready when you are", "Play a song in Spotify, then come back here.")
-                }
+            case .notRunning:
+                if !preview { wait("Ready when you are", "Play a song in Spotify, then come back here.") }
                 delay = 2
-            case .unavailable:
-                wait("Waiting for Spotify", "Open the Spotify desktop app and play a song. Side A will retry.")
-                delay = 4
+            case .idle, .unavailable:
+                if !shouldAccept(nil) { delay = 0.4 }
+                else if response == .unavailable {
+                    wait("Waiting for Spotify", "Open the Spotify desktop app and play a song. Side A will retry.")
+                    delay = 4
+                } else {
+                    if !preview { wait("Ready when you are", "Play a song in Spotify, then come back here.") }
+                    delay = 2
+                }
             }
             #else
             do {
                 let song = try await spotify.read()
                 guard !Task.isCancelled, observedChange == change else { return }
-                if let song {
+                if !shouldAccept(song) {
+                    delay = 0.75
+                } else if let song {
+                    spotify.commitSample()
                     objectWillChange.send()
                     accept(song)
                     let remaining = song.duration - song.position
                     delay = song.isPlaying && remaining > 0 ? min(5, max(1, remaining + 0.3)) : 6
                 } else {
+                    spotify.commitSample()
                     wait("Ready when you are", "Play a song in Spotify, then come back here.")
                     delay = 6
                 }
             } catch is CancellationError { return } catch {
                 guard !Task.isCancelled, observedChange == change else { return }
                 connected = spotify.connected
-                wait(connected ? "Spotify is unavailable" : "Reconnect Spotify", error.localizedDescription)
-                if !connected { return }
-                delay = 15
+                if connected && !shouldAccept(nil) { delay = 1.5 }
+                else {
+                    wait(connected ? "Spotify is unavailable" : "Reconnect Spotify", error.localizedDescription)
+                    if !connected { return }
+                    delay = 15
+                }
             }
             #endif
             do { try await Task.sleep(for: .seconds(delay)) } catch { return }
@@ -185,6 +212,7 @@ final class Player: ObservableObject {
     }
 
     private func wait(_ title: String, _ message: String) {
+        sync = PlaybackSync()
         headline = title
         detail = message
         track = nil
@@ -197,7 +225,7 @@ final class Player: ObservableObject {
         // on a play/pause transition, and when the track changes.
         let now = Date.now
         if let previous = track, previous.id == song.id,
-           previous.title == song.title, previous.artist == song.artist,
+           previous.title == song.title, previous.artist == song.artist, previous.album == song.album,
            previous.duration == song.duration, previous.artworkURL == song.artworkURL,
            previous.isPlaying == song.isPlaying,
            abs(previous.elapsed(since: sample, at: now) - song.position) < 0.55 {
@@ -278,6 +306,7 @@ final class Player: ObservableObject {
     func disconnect() {
         change = UUID()
         commanding = false
+        sync = PlaybackSync()
         spotify.disconnect()
         connected = false
         refreshKey = UUID()

@@ -4,7 +4,17 @@ struct Turntable: View {
     @ObservedObject var player: Player
     @Environment(\.accessibilityReduceMotion) private var reducedMotion
     @Environment(\.scenePhase) private var phase
-    @GestureState private var dragging: Double?
+    @AppStorage("vinylFinish") private var finish: VinylFinish = .black
+    @AppStorage("labelDesign") private var design: LabelDesign = .sunset
+
+    private struct Grip {
+        let id: String?
+        let initial: Double
+        let onArm: Bool
+        var angle: Double?
+    }
+    @GestureState private var grip: Grip?
+    private var dragging: Double? { grip?.id == player.track?.id ? grip?.angle : nil }
 
     var body: some View {
         GeometryReader { area in
@@ -12,14 +22,14 @@ struct Turntable: View {
             let p = size / 1000
             let active = player.playing && !reducedMotion && phase != .background
             ZStack {
-                Image("Platter").resizable().interpolation(.high)
+                VinylDisc(finish: finish)
                     .frame(width: 866*p, height: 866*p)
                     .clipShape(Circle().scale(0.951))
                     .shadow(color: .black.opacity(0.95), radius: 5*p, y: 7*p)
                     .shadow(color: .black.opacity(0.73), radius: 31*p, x: 2*p, y: 36*p)
                     .overlay {
                         RotaryLabel(speed: active ? player.rpm : 0,
-                                    track: player.track, palette: player.palette)
+                                    track: player.track, palette: player.palette, design: design)
                             .frame(width: 824*p, height: 824*p)
                     }
                     .overlay {
@@ -73,25 +83,32 @@ struct Turntable: View {
 
     private func armGesture(p: CGFloat) -> some Gesture {
         func units(_ location: CGPoint) -> CGPoint { CGPoint(x: location.x/p, y: location.y/p) }
-        func angle(_ gesture: DragGesture.Value) -> Double? {
-            let start = units(gesture.startLocation)
+        // Keep the original grip even if a playback tick moves the needle.
+        func begin(_ gesture: DragGesture.Value) -> Grip {
             let initial = armAngle(at: .now)
-            guard player.canControl, Tonearm.hit(start, angle: initial, tolerance: 25/p) else { return nil }
-            return Tonearm.drag(from: start, to: units(gesture.location), angle: initial)
+            let hit = player.canControl && Tonearm.hit(units(gesture.startLocation), angle: initial, tolerance: 25/p)
+            return Grip(id: player.track?.id, initial: initial, onArm: hit)
+        }
+        func angle(_ gesture: DragGesture.Value, _ start: Grip) -> Double? {
+            guard start.onArm, hypot(gesture.translation.width, gesture.translation.height) > 3 else { return nil }
+            return Tonearm.drag(from: units(gesture.startLocation), to: units(gesture.location), angle: start.initial)
         }
         return DragGesture(minimumDistance: 0, coordinateSpace: .local)
-            .updating($dragging) { gesture, value, _ in
-                if hypot(gesture.translation.width, gesture.translation.height) > 3 { value = angle(gesture) }
+            .updating($grip) { gesture, value, _ in
+                var start = value ?? begin(gesture)
+                start.angle = angle(gesture, start)
+                value = start
             }
             .onEnded { gesture in
-                let touch = units(gesture.startLocation)
-                let distance = hypot(gesture.translation.width, gesture.translation.height)
-                if distance <= 3 {
-                    if hypot(touch.x-Tonearm.record.x, touch.y-Tonearm.record.y) < 412 || angle(gesture) != nil {
+                let start = grip ?? begin(gesture)
+                guard start.id == player.track?.id else { return }
+                if let dropped = angle(gesture, start) {
+                    player.setPlaying(Tonearm.overRecord(dropped))
+                } else if hypot(gesture.translation.width, gesture.translation.height) <= 3 {
+                    let touch = units(gesture.startLocation)
+                    if start.onArm || hypot(touch.x-Tonearm.record.x, touch.y-Tonearm.record.y) < 412 {
                         player.setPlaying(!player.playing)
                     }
-                } else if let finalAngle = angle(gesture) {
-                    player.setPlaying(Tonearm.overRecord(finalAngle))
                 }
             }
     }
@@ -103,6 +120,7 @@ private struct RotaryLabel: View {
     let speed: Double
     let track: SpotifyTrack?
     let palette: PressingPalette
+    let design: LabelDesign
     @State private var start = Date.now
     @State private var offset: Double = 0
 
@@ -115,7 +133,7 @@ private struct RotaryLabel: View {
             ZStack {
                 GrooveMarks().stroke(.white.opacity(0.13), lineWidth: 0.55)
                 GeometryReader { g in
-                    PaperLabel(song: track, palette: palette, size: g.size.width*0.352)
+                    RecordLabel(song: track, palette: palette, size: g.size.width*0.352, design: design)
                         .position(x: g.size.width/2, y: g.size.height/2)
                 }
             }
@@ -127,42 +145,6 @@ private struct RotaryLabel: View {
             offset = degrees(now, at: previous)
             start = now
         }
-    }
-}
-
-private struct PaperLabel: View {
-    let song: SpotifyTrack?
-    let palette: PressingPalette
-    let size: CGFloat
-
-    var body: some View {
-        ZStack {
-            palette.paper
-            Circle().fill(palette.accent).frame(width: size*0.49).offset(y: size*0.08)
-            ForEach(0..<5, id: \.self) { band in
-                Rectangle().fill(palette.ink)
-                    .frame(height: size*(0.007 + Double(band)*0.006))
-                    .offset(y: size*(0.025 + Double(band)*0.036))
-            }
-            Rectangle().fill(palette.ink).frame(height: size*0.31).offset(y: size*0.344)
-            Text(song?.title ?? "—")
-                .font(.custom("Baskerville-BoldItalic", size: size*0.157))
-                .tracking(-size*0.006).foregroundStyle(palette.ink)
-                .lineLimit(1).minimumScaleFactor(0.46)
-                .frame(width: size*0.70).offset(y: -size*0.248)
-            Text((song?.artist ?? "").uppercased())
-                .font(.system(size: size*0.059, weight: .bold))
-                .tracking(size*0.008).foregroundStyle(palette.paper)
-                .lineLimit(1).minimumScaleFactor(0.58)
-                .frame(width: size*0.64).offset(y: size*0.297)
-            Image(decorative: "Paper").resizable().blendMode(.overlay).opacity(0.72)
-            Circle().stroke(.black.opacity(0.25), lineWidth: 1)
-            Circle().stroke(.white.opacity(0.37), lineWidth: 0.8).padding(size*0.024)
-            Circle().stroke(.black.opacity(0.11), lineWidth: 1).padding(size*0.38)
-        }
-        .frame(width: size, height: size)
-        .clipShape(Circle())
-        .drawingGroup()
     }
 }
 
