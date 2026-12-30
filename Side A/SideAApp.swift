@@ -21,6 +21,11 @@ struct SideAApp: App {
                     .keyboardShortcut(",", modifiers: .command)
             }
             CommandGroup(after: .toolbar) {
+                Button(player.showingLyrics ? "Hide Lyrics" : "Show Lyrics") {
+                    player.showingLyrics.toggle()
+                }
+                .keyboardShortcut("l", modifiers: .command)
+                .disabled(player.track == nil && !player.showingLyrics)
                 Button("Customise Record…") { player.showingSettings = true }
             }
             CommandGroup(replacing: .help) {
@@ -55,20 +60,23 @@ struct PlayerView: View {
     var body: some View {
         GeometryReader { geometry in
             let size = geometry.size
-            if size.width > size.height * 1.08 {
-                let panelWidth = max(min(size.width * 0.38, 520), min(300, size.width * 0.5))
-                HStack(spacing: 0) {
-                    Turntable(player: player)
-                    TrackPanel(player: player, horizontal: true)
-                        .frame(width: panelWidth)
-                }
-            } else {
-                let panelHeight = max(size.height * 0.40, min(size.height * 0.48, 320))
-                VStack(spacing: 0) {
-                    Turntable(player: player)
-                    TrackPanel(player: player, horizontal: false)
-                        .frame(height: panelHeight)
-                }
+            let lyrics = player.showingLyrics && player.track != nil
+            let wide = size.width > size.height * 1.08 ||
+                (lyrics && size.width >= 700 && size.width >= size.height * 0.9)
+            let layout = wide ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
+            let width = lyrics
+                ? max(min(size.width * 0.43, 600), min(330, size.width * 0.5))
+                : max(min(size.width * 0.38, 520), min(300, size.width * 0.5))
+            let height = lyrics
+                ? max(size.height * 0.54, min(size.height * 0.60, 370))
+                : max(size.height * 0.40, min(size.height * 0.48, 320))
+
+            // Keep a single turntable mounted, including its current rotation
+            // and grip, when switching between the sleeve and the lyrics.
+            layout {
+                Turntable(player: player)
+                TrackPanel(player: player, horizontal: wide)
+                    .frame(width: wide ? width : nil, height: wide ? nil : height)
             }
         }
         .overlay(alignment: .topLeading) {
@@ -110,7 +118,6 @@ struct PlayerView: View {
         #endif
         .sheet(isPresented: $player.showingSettings) { PlayerSettings(player: player) }
         .sheet(isPresented: $player.showingHelp) { PlayerSettings(player: player, helpOnly: true) }
-        .sheet(isPresented: $player.showingLyrics) { LyricsView(player: player) }
         .sheet(isPresented: $player.showingSpeed) { SpeedView(player: player) }
         .alert("Playback", isPresented: Binding(get: { player.message != nil }, set: { if !$0 { player.message = nil } })) {
             Button("OK", role: .cancel) { player.message = nil }

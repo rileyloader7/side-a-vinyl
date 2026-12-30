@@ -8,52 +8,72 @@ struct TrackPanel: View {
         GeometryReader { geometry in
             let h = geometry.size.height
             let w = geometry.size.width
-            let stacked = horizontal && h >= 450
-            let short = h < 300
-            let margin = min(49, w * (stacked ? 0.085 : 0.078))
-            let width = w - 2*margin
-            let art = min(width * 0.9, max(124, h * 0.45 - 13))
-            let compactArt = min(width*0.28, h*0.30)
-            VStack(spacing: 0) {
-                Spacer(minLength: 4)
-                if stacked {
-                    Sleeve(player: player).frame(width: art, height: art)
-                    Spacer(minLength: 14)
-                    trackText(centered: true, small: h < 510)
-                } else {
-                    HStack(spacing: width*0.05) {
-                        Sleeve(player: player).frame(width: compactArt, height: compactArt)
-                        trackText(centered: false, small: short || width < 290)
-                    }
+            if player.showingLyrics, let song = player.track {
+                let short = h < 400
+                let inset = min(48, max(18, w * 0.065))
+                VStack(spacing: 0) {
+                    LyricsView(player: player, song: song, compact: short)
+                    TimeDisplay(track: song, sample: player.sample)
+                        .padding(.top, short ? 4 : 10)
+                    transport(compact: true)
+                        .padding(.top, short ? 3 : 10)
                 }
-                Spacer(minLength: 10)
-                if let track = player.track {
-                    TimeDisplay(track: track, sample: player.sample)
-                    Spacer(minLength: 6)
-                    transport(compact: short || h < 505 && stacked)
-                    Spacer(minLength: 8)
-                    source(compact: short)
-                } else {
-                    Button { player.primaryAction() } label: {
-                        Label(player.needsPermission ? "Automation settings" : "Choose music",
-                              systemImage: player.needsPermission ? "gearshape" : "music.note")
-                            .font(.headline).padding(.horizontal, 20).frame(height: 44)
-                            .background(.white.opacity(0.12), in: Capsule())
-                    }.buttonStyle(.plain)
-                    #if os(iOS)
-                    if player.connected {
-                        Button("Connection options") { player.showingConnection = true }
-                            .buttonStyle(.plain).padding(.top)
-                    }
-                    #endif
-                }
-                Spacer(minLength: 5)
+                .padding(.horizontal, inset)
+                .padding(.top, horizontal ? min(42, h * 0.064) : 6)
+                .padding(.bottom, horizontal ? min(38, h * 0.052) : 8)
+                .frame(width: w, height: h)
+            } else {
+                album(width: w, height: h)
             }
-            .padding(.horizontal, margin)
-            .padding(.vertical, min(18, h*0.025))
-            .frame(width: w,height: h)
         }
         .foregroundStyle(Color.warmWhite)
+    }
+
+    private func album(width w: CGFloat, height h: CGFloat) -> some View {
+        let stacked = horizontal && h >= 450
+        let short = h < 300
+        let margin = min(49, w * (stacked ? 0.085 : 0.078))
+        let width = w - 2*margin
+        let art = min(width * 0.9, max(124, h * 0.45 - 13))
+        let compactArt = min(width*0.28, h*0.30)
+        return VStack(spacing: 0) {
+            Spacer(minLength: 4)
+            if stacked {
+                Sleeve(player: player).frame(width: art, height: art)
+                Spacer(minLength: 14)
+                trackText(centered: true, small: h < 510)
+            } else {
+                HStack(spacing: width*0.05) {
+                    Sleeve(player: player).frame(width: compactArt, height: compactArt)
+                    trackText(centered: false, small: short || width < 290)
+                }
+            }
+            Spacer(minLength: 10)
+            if let track = player.track {
+                TimeDisplay(track: track, sample: player.sample)
+                Spacer(minLength: 6)
+                transport(compact: short || h < 505 && stacked)
+                Spacer(minLength: 8)
+                source(compact: short)
+            } else {
+                Button { player.primaryAction() } label: {
+                    Label(player.needsPermission ? "Automation settings" : "Choose music",
+                          systemImage: player.needsPermission ? "gearshape" : "music.note")
+                        .font(.headline).padding(.horizontal, 20).frame(height: 44)
+                        .background(.white.opacity(0.12), in: Capsule())
+                }.buttonStyle(.plain)
+                #if os(iOS)
+                if player.connected {
+                    Button("Connection options") { player.showingConnection = true }
+                        .buttonStyle(.plain).padding(.top)
+                }
+                #endif
+            }
+            Spacer(minLength: 5)
+        }
+        .padding(.horizontal, margin)
+        .padding(.vertical, min(18, h*0.025))
+        .frame(width: w,height: h)
     }
 
     @ViewBuilder private func trackText(centered: Bool, small: Bool) -> some View {
@@ -86,11 +106,16 @@ struct TrackPanel: View {
 
     private func transport(compact: Bool) -> some View {
         HStack(spacing: 0) {
-            Button { player.showingLyrics = true } label: {
-                Image(systemName: "quote.bubble")
-                    .font(.system(size: 24, weight: .medium)).frame(width: 56, height: 46)
+            Button { player.showingLyrics.toggle() } label: {
+                Image(systemName: player.showingLyrics ? "quote.bubble.fill" : "quote.bubble")
+                    .font(.system(size: 24, weight: .medium))
+                    .foregroundStyle(player.showingLyrics ? Color.signal : .warmWhite)
+                    .frame(width: 56, height: 46)
                     .contentShape(Rectangle())
-            }.accessibilityLabel("Lyrics").help("Lyrics")
+            }
+            .accessibilityLabel(player.showingLyrics ? "Hide lyrics" : "Lyrics")
+            .help(player.showingLyrics ? "Hide lyrics" : "Show lyrics")
+            .keyboardShortcut(player.showingLyrics ? .cancelAction : nil)
             Spacer()
             Button { player.setPlaying(!player.playing) } label: {
                 ZStack {

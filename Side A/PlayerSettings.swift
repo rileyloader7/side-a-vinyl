@@ -162,7 +162,7 @@ struct PlayerSettings: View {
             #endif
             tip("opticaldisc", "Change the record", "Open the sliders at the top left to pick a label and vinyl colour. Your choices stay on this device. Each label takes its colours from the album cover.")
             tip("metronome", "Set the speed", "The record aims for 12 turns per song. Select RPM and tap four beats to match the music. This changes the animation only. A new track restores automatic speed.")
-            tip("quote.bubble", "Follow the words", "Open Lyrics to search LRCLIB as songs change. Timed lyrics scroll with the music. Switch off Follow playback to read ahead. Some songs have only plain text or no match.")
+            tip("quote.bubble", "Follow the words", "Select the speech bubble to read lyrics beside the record or below it in portrait. Timed lyrics scroll with the music. Use ••• → Follow playback to pause scrolling or catch up. Select the bubble again to return to the cover.")
             tip("doc", "Use your own lyrics", "Choose Import lyrics to add a timed .lrc or plain .txt file. Use the ••• menu in Lyrics to replace or remove a saved copy. Files stay on this device.")
             tip("hand.raised", "Your privacy", "Automatic lookup sends song details to LRCLIB only while Lyrics is open. Your Spotify login and saved files stay private. Turn off Automatic lyrics in Settings to use local files alone.")
             Divider()

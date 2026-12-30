@@ -3,7 +3,13 @@
 A SwiftUI turntable for macOS and iPhone that follows Spotify. Start a song in Spotify, switch to Side A and watch the tonearm travel across the record. Each track gets its own printed label and a color palette drawn from its album cover.
 
 <p align="center">
+  <img src="Docs/Lyrics.png" alt="A spinning record beside the current lyric in the silent preview" width="772">
+</p>
+
+<p align="center">
   <img src="Docs/Preview.png" alt="The silent Pacific Light preview on iPhone, with the tonearm parked" width="250">
+  &nbsp;&nbsp;
+  <img src="Docs/Lyrics-Portrait.png" alt="The spinning record above the scrolling lyrics on iPhone" width="250">
   &nbsp;&nbsp;
   <img src="Docs/Settings.png" alt="Settings showing the Waves label and berry vinyl" width="250">
 </p>
@@ -12,7 +18,8 @@ A SwiftUI turntable for macOS and iPhone that follows Spotify. Start a song in S
 
 - **Drop the needle.** Drag the cartridge onto the record to resume the active song. Return it to the rest to pause. Dropping the needle preserves the current playback position. You can also tap the record or press Space on Mac. If you tap rapidly, Side A follows your last choice and filters out delayed Spotify replies.
 - **Choose a speed.** Tap the RPM readout. Automatic speed aims for twelve rotations over the length of the song. Tap along to four beats to set a tempo for the current song. The animation makes one turn every 32 beats, with both modes limited to 2–5 RPM. Audio speed never changes.
-- **Read along.** Open the speech bubble. Side A looks for lyrics on [LRCLIB](https://lrclib.net/docs) and updates them as the song changes. Timed lyrics follow playback. If only plain text is available, scroll at your own pace. Some recordings have no matching lyrics. Import a timed LRC or plain TXT file from the ••• menu if you have one. A saved copy always takes priority.
+- **Read along.** Select the speech bubble to show timed lyrics beside the spinning record or below it in portrait. The current line stays centred while you play. Use **••• → Follow playback** to switch between reading ahead and following the song. Select the bubble again to bring back the large cover. On Mac, **⌘L** toggles lyrics and **Esc** hides them.
+- **Find lyrics.** Side A looks for lyrics on [LRCLIB](https://lrclib.net/docs) and updates them as the song changes. If only plain text is available, scroll at your own pace. Some recordings have no matching lyrics. Import a timed LRC or plain TXT file from the ••• menu if you have one. A saved copy always takes priority.
 - **Make it yours.** Choose the sliders in the top left to preview four centre labels and four vinyl colours. Your design is saved on this device. Select **?** for Help. On Mac, **⌘,** and **View → Customise Record** also open Settings.
 - **Try it offline.** The silent preview includes a fictional sleeve and sample lyrics for “Pacific Light”. Drag the arm or press Play to start its clock. On Mac, launch with the argument `--preview` to keep Spotify disconnected.
 
@@ -43,7 +50,7 @@ Side A runs without its own server or analytics. No live music, Spotify album co
 
 ## Tests
 
-On a Mac with Xcode installed, run `Tests/check.sh` for offline checks of tonearm movement, speed, the playback clock, rapid commands, delayed Spotify replies and error recovery. The lyrics tests simulate HTTP replies and check matching, retry delays, local file priority and timestamp parsing. To check lyrics, open the preview, start playback, tap the quotation mark and watch the active line move. Pause and verify that the highlighted line stops.
+On a Mac with Xcode installed, run `Tests/check.sh` for offline checks of tonearm movement, speed, the playback clock, rapid commands, delayed Spotify replies and error recovery. The lyrics tests simulate HTTP replies and check matching, retry delays, local file priority and timestamp parsing. To check the layout, start the silent preview and enable Lyrics while the record spins. Verify that the current line stays centred when the window changes size or the phone rotates. Return the arm to its rest and verify that the line, playback clock and record stop together.
 
 ## License and attribution
 
